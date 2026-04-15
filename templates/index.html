@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SmartScanner | Professional PWA</title>
+    <link rel="manifest" href="/static/manifest.json">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600&display=swap');
+        body { font-family: 'Outfit', sans-serif; }
+        .glass { background: rgba(255, 255, 255, 0.05); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.1); }
+        .gradient-bg { background: radial-gradient(circle at top right, #3b82f6 0%, #0f172a 40%); }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen gradient-bg">
+
+    <main class="max-w-md mx-auto px-6 py-12 flex flex-col items-center">
+        <!-- Header -->
+        <header class="text-center mb-10 w-full animate-fade-in">
+            <h1 class="text-4xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-cyan-300">SmartScanner</h1>
+            <p class="text-slate-400 mt-2">Professional Mobile Document Vision</p>
+        </header>
+
+        <!-- Preview Area -->
+        <div id="previewCard" class="glass rounded-3xl w-full aspect-[3/4] mb-8 flex items-center justify-center overflow-hidden relative shadow-2xl">
+            <div id="placeholder" class="text-center p-8">
+                <div class="mb-4 inline-block p-4 rounded-full bg-blue-500/20 text-blue-400">
+                    <svg class="w-12 h-12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                </div>
+                <p class="text-slate-400">Tap to capture a document</p>
+            </div>
+            <img id="scannedImage" class="hidden w-full h-full object-contain" />
+            <div id="loader" class="hidden absolute flex flex-col items-center text-blue-400 animate-pulse">
+                <div class="w-12 h-12 border-4 border-blue-400 border-t-transparent rounded-full animate-spin mb-4"></div>
+                <span class="text-sm font-semibold">Processing...</span>
+            </div>
+        </div>
+
+        <!-- Controls -->
+        <div class="w-full space-y-4">
+            <!-- Mode Toggle -->
+            <div class="grid grid-cols-3 gap-2 bg-slate-800/50 p-1 rounded-xl glass">
+                <button onclick="setMode('bw')" class="mode-btn px-4 py-2 rounded-lg text-sm transition bg-blue-600" id="mode-bw">B&W</button>
+                <button onclick="setMode('gray')" class="mode-btn px-4 py-2 rounded-lg text-sm transition" id="mode-gray">Gray</button>
+                <button onclick="setMode('color')" class="mode-btn px-4 py-2 rounded-lg text-sm transition" id="mode-color">Color</button>
+            </div>
+
+            <label class="block w-full">
+                <input type="file" id="cameraInput" capture="environment" accept="image/*" class="hidden" onchange="processFile(this)">
+                <div class="w-full py-5 px-6 bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-blue-400 rounded-2xl text-center font-semibold cursor-pointer shadow-lg shadow-blue-500/20 transition-all transform active:scale-95">
+                    Launch Camera
+                </div>
+            </label>
+
+            <button id="downloadBtn" onclick="downloadImage()" class="hidden w-full py-4 text-slate-300 border border-slate-700 hover:bg-slate-800 rounded-2xl text-center font-semibold transition-all">
+                Download Scan
+            </button>
+        </div>
+
+        <!-- Notification -->
+        <div id="toast" class="fixed bottom-10 left-1/2 -translate-x-1/2 px-6 py-3 glass rounded-full text-sm font-medium transform translate-y-20 opacity-0 transition-all">
+            No document detected. fallback used.
+        </div>
+    </main>
+
+    <script>
+        let currentMode = 'bw';
+        let resultBlob = null;
+        let selectedFile = null;
+
+        function setMode(mode) {
+            currentMode = mode;
+            document.querySelectorAll('.mode-btn').forEach(btn => btn.classList.remove('bg-blue-600'));
+            document.getElementById(`mode-${mode}`).classList.add('bg-blue-600');
+            
+            // Re-process the image if a file has already been selected
+            if (selectedFile) {
+                processImage(selectedFile);
+            }
+        }
+
+        function processFile(input) {
+            if (!input.files || !input.files[0]) return;
+            selectedFile = input.files[0];
+            processImage(selectedFile);
+        }
+
+        async function processImage(file) {
+            const formData = new FormData();
+            formData.append('file', file);
+            formData.append('mode', currentMode);
+
+            // UI State
+            document.getElementById('placeholder').classList.add('hidden');
+            document.getElementById('scannedImage').classList.add('hidden');
+            document.getElementById('loader').classList.remove('hidden');
+            document.getElementById('downloadBtn').classList.add('hidden');
+
+            try {
+                const response = await fetch('/scan', { method: 'POST', body: formData });
+                resultBlob = await response.blob();
+                
+                // Read the exposed header to verify detection
+                const detected = response.headers.get('X-Document-Detected') === 'True';
+                if (!detected) showToast('No document detected. Auto-enhancement applied.');
+
+                const url = URL.createObjectURL(resultBlob);
+                const img = document.getElementById('scannedImage');
+                img.src = url;
+                img.classList.remove('hidden');
+                document.getElementById('downloadBtn').classList.remove('hidden');
+            } catch (err) {
+                console.error(err);
+                showToast('Processing failed. Please try again.');
+            } finally {
+                document.getElementById('loader').classList.add('hidden');
+            }
+        }
+
+        function downloadImage() {
+            if (!resultBlob) return;
+            const url = URL.createObjectURL(resultBlob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `scan_${Date.now()}.jpg`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.innerText = msg;
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            setTimeout(() => toast.classList.add('translate-y-20', 'opacity-0'), 3000);
+        }
+
+        // PWA Script
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/static/sw.js');
+            });
+        }
+    </script>
+</body>
+</html>
